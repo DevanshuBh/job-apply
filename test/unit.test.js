@@ -55,6 +55,17 @@ test('company list: header below a title row, duplicates, blanks, remark bracket
   assert.equal(selectCompanies(companies, { skip_tiers: [], tiers: ['tier 1'], location_priorities: [], min_match_score: 6 }).length, 1);
 });
 
+test('company list: skips leading summary sheet and parses Career Page URL header', async () => {
+  const f = await sheet([
+    ['S.No', 'Company', 'Country', 'Sector', 'Resume Match Score', 'Tier', 'Location Priority', 'Career Page URL', 'Link Status'],
+    [1, 'Acme Corp', 'India', 'SaaS', 7, '⭐ Tier 1', '1 - Primary', 'https://acme.com/careers', 'Verified'],
+  ], { name: 'All 1207 Companies' });
+  const { companies, sheet: used } = await readCompanies(f);
+  assert.equal(used, 'All 1207 Companies');
+  assert.equal(companies.length, 1);
+  assert.equal(companies[0].careers_url, 'https://acme.com/careers');
+});
+
 test('company list: clear errors for unusable files', async () => {
   await assert.rejects(readCompanies(path.join(tmp, 'missing.xlsx')), /not found/);
   const junk = path.join(tmp, 'junk.xlsx'); fs.writeFileSync(junk, 'not a zip');

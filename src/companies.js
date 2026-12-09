@@ -9,7 +9,7 @@ const HEADER_ALIASES = {
   score: ['resume match score', 'match score', 'score'],
   tier: ['tier'],
   priority: ['location priority', 'priority'],
-  careers_url: ['careers url', 'career url', 'careers page', 'career page', 'careers', 'url', 'website', 'link'],
+  careers_url: ['career page url', 'careers page url', 'careers url', 'career url', 'careers page', 'career page', 'careers', 'url', 'website', 'link'],
 };
 
 function cellText(cell) {
@@ -71,6 +71,26 @@ export function companyKey(name) {
   return squash(stripLegal(main)) || squash(main) || squash(name);
 }
 
+async function readWorkbookStreaming(file) {
+  const wb = new ExcelJS.Workbook();
+  const reader = new ExcelJS.stream.xlsx.WorkbookReader(file, {
+    worksheets: 'emit',
+    sharedStrings: 'cache',
+    hyperlinks: 'cache',
+  });
+  let idx = 0;
+  for await (const sheetReader of reader) {
+    const meta = reader.model?.sheets?.[idx];
+    const ws = wb.addWorksheet(meta?.name || sheetReader.name || `Sheet${idx + 1}`);
+    idx++;
+    for await (const row of sheetReader) {
+      ws.getRow(row.number).values = row.values;
+    }
+  }
+  if (!wb.worksheets.length) throw new Error('Workbook contains no readable worksheets');
+  return wb;
+}
+
 /**
  * Read the company list. Returns { companies, issues } - issues are things the user should know about
  * (duplicates merged, rows without a name, bad URLs), never thrown, so one bad row cannot stop the run.
@@ -78,12 +98,19 @@ export function companyKey(name) {
 export async function readCompanies(file, { sheet } = {}) {
   if (!fs.existsSync(file)) throw new Error(`Company list not found: ${file}`);
   if (/\.xls$/i.test(file)) throw new Error('Old-format .xls is not supported. Open it in Excel and save as .xlsx.');
-  const wb = new ExcelJS.Workbook();
+  let wb = new ExcelJS.Workbook();
   try {
     if (/\.csv$/i.test(file)) await wb.csv.readFile(file);
     else await wb.xlsx.readFile(file);
   } catch (err) {
-    throw new Error(`Could not read ${file} (${err.message}). Is it a real .xlsx file, not password-protected, and closed in Excel?`);
+    if (/\.csv$/i.test(file)) {
+      throw new Error(`Could not read ${file} (${err.message}). Is it a real .xlsx file, not password-protected, and closed in Excel?`);
+    }
+    try {
+      wb = await readWorkbookStreaming(file);
+    } catch {
+      throw new Error(`Could not read ${file} (${err.message}). Is it a real .xlsx file, not password-protected, and closed in Excel?`);
+    }
   }
   let ws, header;
   if (sheet) {

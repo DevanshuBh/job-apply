@@ -168,11 +168,18 @@ async function resolveOne(company, overrideUrl, { useBrowser = false, knownCaree
         const portalRes = await inspectRealPortal(url, base);
         if (portalRes) return portalRes;
       }
-      return { ...base, status: 'unsupported_site', careers_url: url, note: 'Careers page is not on a supported job-board system; apply there by hand.' };
+      if (overrideUrl) {
+        return { ...base, status: 'unsupported_site', careers_url: url, note: 'Careers page is not on a supported job-board system; apply there by hand.' };
+      }
+    } else {
+      const res = await adapterById(hit.ats).list(hit.board);
+      if (res) {
+        return { ...base, status: 'resolved', ats: hit.ats, board: hit.board, boardName: res.name, confidence: overrideUrl ? 'your link' : 'spreadsheet link', total: res.jobs.length, careers_url: url };
+      }
+      if (overrideUrl) {
+        return { ...base, status: 'unresolved', careers_url: url, note: `The link points to ${hit.ats} board "${hit.board}", which returned nothing. Check the link.` };
+      }
     }
-    const res = await adapterById(hit.ats).list(hit.board);
-    if (!res) return { ...base, status: 'unresolved', careers_url: url, note: `The link points to ${hit.ats} board "${hit.board}", which returned nothing. Check the link.` };
-    return { ...base, status: 'resolved', ats: hit.ats, board: hit.board, boardName: res.name, confidence: 'your link', total: res.jobs.length };
   }
   const rejected = [];
   let errors = 0, attempts = 0, emptyFallback = null;
@@ -206,7 +213,8 @@ async function resolveOne(company, overrideUrl, { useBrowser = false, knownCaree
   if (site?.ats) return { ...base, status: 'resolved', ats: site.ats, board: site.board, boardName: site.boardName, confidence: site.confidence ?? 'linked from careers page', total: site.total, careers_url: site.careers_url };
   if (emptyFallback && !site?.careers_url) return emptyFallback;
   const lookalikes = rejected.length ? ` Ignored look-alikes: ${rejected.join('; ')}.` : '';
-  if (site?.careers_url) return { ...base, status: 'unsupported_site', careers_url: site.careers_url, note: `Careers page found, but it is not on a supported job-board system; apply there by hand.${lookalikes}` };
+  const fallbackUrl = site?.careers_url || (!overrideUrl ? url : '');
+  if (fallbackUrl) return { ...base, status: 'unsupported_site', careers_url: fallbackUrl, note: `Careers page found, but it is not on a supported job-board system; apply there by hand.${lookalikes}` };
   return { ...base, status: 'unresolved', note: `No careers page or public job board found under this name. Add its careers URL to data/careers_urls.csv.${lookalikes}` };
 }
 
@@ -223,6 +231,7 @@ export async function discover(companies, { refresh = false, recheck = false, li
     const override = overrides.get(squash(c.name));
     if (!b || refresh || b.status === 'error') return true;
     if (recheck && (b.status !== 'resolved' || (b.total ?? 0) === 0)) return true;
+    if (b.status !== 'resolved' && Boolean(c.careers_url) && b.careers_url !== c.careers_url) return true;
     // A link the user has added or changed since the last run must be honoured.
     return Boolean(override) && b.sourceUrl !== override;
   }).slice(0, limit);
