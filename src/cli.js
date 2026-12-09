@@ -7,7 +7,7 @@ import { discover } from './discover.js';
 import { search, prepare } from './pipeline.js';
 import { applyAll } from './apply/apply.js';
 import { parseResume, loadResume, RESUME_JSON } from './resume.js';
-import { loadState, loadBoards, writeTracker } from './store.js';
+import { loadState, loadBoards, writeTracker, summarizeReadyJobs } from './store.js';
 import { hasApiKey } from './llm.js';
 import { launchHeadless } from './browser.js';
 import { DATA, ROOT, ensureDir, log } from './util.js';
@@ -18,7 +18,7 @@ Usage: node src/cli.js <command> [options]
 
   doctor              Check that everything is set up before the first run
   init                Create data/resume.json for your resume (run once; check it against your resume)
-  discover            Find each company's public job board      [--refresh] [--limit N]
+  discover            Find each company's public job board      [--refresh] [--recheck] [--limit N]
   search              Fetch openings and keep the relevant ones
   prepare             Write a tailored resume + cover letter per job   [--limit N] [--redo]
   apply               Go through the jobs one by one with you, then the other companies' careers sites
@@ -37,7 +37,7 @@ function parseArgs(argv) {
     const a = rest[i];
     if (!a.startsWith('--')) throw new Error(`Unexpected argument "${a}". Run with --help.`);
     const key = a.slice(2);
-    if (['refresh', 'redo', 'no-sites', 'dry-run', 'help'].includes(key)) opts[key] = true;
+    if (['refresh', 'recheck', 'redo', 'no-sites', 'dry-run', 'help'].includes(key)) opts[key] = true;
     else if (['limit', 'only'].includes(key)) {
       const v = rest[++i];
       if (v === undefined || v.startsWith('--')) throw new Error(`--${key} needs a value`);
@@ -66,13 +66,15 @@ async function getCompanies(cfg) {
 
 const resumeTitles = () => { try { return loadResume().target_titles; } catch { return []; } };
 
-function printStatus(state) {
+function printStatus(state, cfg = null) {
   const counts = {};
   for (const j of Object.values(state.jobs)) counts[j.status] = (counts[j.status] ?? 0) + 1;
   const boards = Object.values(loadBoards());
   const b = (s) => boards.filter((x) => x.status === s).length;
+  const ready = summarizeReadyJobs(state, cfg?.search ?? null);
   log.info(`\nCompanies: ${b('resolved')} with a job board found, ${b('unresolved')} not found, ${b('unsupported_site')} on unsupported sites, ${b('error')} lookup errors`);
   log.info(`Jobs:      ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ') || 'none yet'}`);
+  log.info(`Jobs to apply: ${ready.total} (${ready.byTier[1]} in India, ${ready.byTier[2]} remote, ${ready.byTier[3]} outside but remote, ${ready.byTier[4]} outside India with visa sponsorship)`);
 }
 
 async function doctor() {
@@ -121,23 +123,23 @@ async function main() {
     }
     case 'discover': {
       const companies = await getCompanies(cfg);
-      const { summary } = await discover(companies, { refresh: opts.refresh, limit: opts.limit });
+      const { summary } = await discover(companies, { refresh: opts.refresh, recheck: opts.recheck, limit: opts.limit });
       log.info(`Done: ${summary.resolved} found, ${summary.unresolved} not found, ${summary.unsupported} unsupported sites, ${summary.errors} errors.`);
       log.info('Companies without a board are listed in data/careers_urls.csv - paste their careers URL there and run discover again.');
-      await writeTracker(loadState());
+      await writeTracker(loadState(), undefined, cfg.search);
       return;
     }
     case 'search': {
       const companies = await getCompanies(cfg);
       const { state, added, failed } = await search(companies, cfg, resumeTitles());
       log.info(`Done: ${added} new relevant jobs.${failed ? ` ${failed} boards could not be read this time.` : ''}`);
-      printStatus(state); log.info(`Tracker: ${await writeTracker(state)}`);
+      printStatus(state, cfg); log.info(`Tracker: ${await writeTracker(state, undefined, cfg.search)}`);
       return;
     }
     case 'prepare': {
       const { state, prepared, failed } = await prepare(cfg, loadResume(), { limit: opts.limit, redo: opts.redo });
       log.info(`Done: ${prepared} prepared, ${failed} failed.`);
-      printStatus(state); log.info(`Tracker: ${await writeTracker(state)}`);
+      printStatus(state, cfg); log.info(`Tracker: ${await writeTracker(state, undefined, cfg.search)}`);
       return;
     }
     case 'apply': {
@@ -145,12 +147,12 @@ async function main() {
       const companies = await getCompanies(cfg);
       const base = (() => { try { return loadResume(); } catch { return null; } })();
       const { state } = await applyAll(cfg, profile, companies, { only: opts.only, limit: opts.limit, dryRun: opts['dry-run'], base, sites: !opts['no-sites'] });
-      printStatus(state);
+      printStatus(state, cfg);
       return;
     }
     case 'status': {
       const state = loadState();
-      printStatus(state); log.info(`Tracker: ${await writeTracker(state)}`);
+      printStatus(state, cfg); log.info(`Tracker: ${await writeTracker(state, undefined, cfg.search)}`);
       return;
     }
     case 'run': {
@@ -161,7 +163,7 @@ async function main() {
       await search(companies, cfg, base.target_titles);
       await prepare(cfg, base, { limit: opts.limit });
       const { state } = await applyAll(cfg, profile, companies, { limit: opts.limit, dryRun: opts['dry-run'], base, sites: !opts['no-sites'] });
-      printStatus(state);
+      printStatus(state, cfg);
       return;
     }
     default: throw new Error(`Unknown command "${command}". Run with --help.`);

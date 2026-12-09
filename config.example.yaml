@@ -29,6 +29,7 @@ search:
   # A job is kept when its location contains one of these (case-insensitive), or it is remote and allow_remote is true.
   locations: ["India", "Bengaluru", "Bangalore", "Hyderabad", "Pune", "Gurugram", "Gurgaon", "Noida", "Mumbai", "Chennai", "Delhi"]
   allow_remote: false                 # true = also keep remote jobs that do not name an Indian location
+  allow_visa_sponsorship: false      # true = also keep non-India on-site jobs whose description offers visa sponsorship
   keep_unknown_location: false        # keep jobs that list no location at all
   max_years_required: 3               # skip jobs whose description asks for more than this many years
   posted_within_days: 45              # skip older postings (when the board exposes a date); null = no limit

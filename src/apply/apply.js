@@ -6,6 +6,7 @@ import { askUnknowns, printSnapshot, clip } from './ask.js';
 import { launchApplyContext, launchHeadless } from '../browser.js';
 import { loadState, saveState, loadBoards, setStatus, alreadyApplied, writeTracker } from '../store.js';
 import { makeDocs, docsReady } from '../pipeline.js';
+import { jobLocationTier, TIER_LABELS } from '../match.js';
 import { hasApiKey } from '../llm.js';
 import { norm, sleep, log } from '../util.js';
 
@@ -180,6 +181,7 @@ async function runInteractive(cfg, profile, companies, { only, limit, io, base, 
   const matchOnly = (name) => !only || norm(name).includes(norm(only));
   const queue = Object.values(state.jobs)
     .filter((j) => ['prepared', 'new', 'needs_manual', 'failed'].includes(j.status) && (j.description ?? '').length > 0 && (!only || j.key === only || matchOnly(j.company)))
+    .sort((a, b) => jobLocationTier(a, cfg.search) - jobLocationTier(b, cfg.search) || String(b.postedAt ?? '').localeCompare(String(a.postedAt ?? '')))
     .slice(0, limit);
   const useLlm = cfg.llm.provider === 'anthropic' && hasApiKey();
   let renderer = null;
@@ -208,10 +210,14 @@ async function runInteractive(cfg, profile, companies, { only, limit, io, base, 
   let quit = false;
   try {
     // 1) Jobs found on the companies' job boards.
-    if (queue.length) io.print(`\n${queue.length} job(s) to go through. Nothing is submitted until you say so.`);
+    if (queue.length) {
+      const n = (t) => queue.filter((j) => jobLocationTier(j, cfg.search) === t).length;
+      io.print(`\nFound ${queue.length} job(s) to apply (${n(1)} in India, ${n(2)} remote, ${n(3)} outside but remote, ${n(4)} outside India with visa sponsorship). Nothing is submitted until you say so.`);
+    } else io.print('\n0 queued job-board jobs to apply to.');
     for (let i = 0; i < queue.length && !quit; i++) {
       const job = queue[i];
-      io.print(`\n[${i + 1}/${queue.length}] ${job.company} - ${job.title} (${job.location || 'location not stated'})\n   ${job.url}`);
+      const tierTag = TIER_LABELS[jobLocationTier(job, cfg.search)] ?? 'Other';
+      io.print(`\n[${i + 1}/${queue.length}] [${tierTag}] ${job.company} - ${job.title} (${job.location || 'location not stated'})\n   ${job.url}`);
       const dup = alreadyApplied(state, job);
       if (dup) { finish(job, 'skipped', `You already applied to this role (${dup.title})`); continue; }
       try {
@@ -293,7 +299,7 @@ async function runInteractive(cfg, profile, companies, { only, limit, io, base, 
     await context.close().catch(() => {});
     if (renderer) await renderer.close().catch(() => {});
     saveState(state);
-    await writeTracker(state);
+    await writeTracker(state, undefined, cfg.search);
   }
   return { state, counts };
 }
@@ -310,7 +316,7 @@ async function runAuto(cfg, profile, companies, { only, limit, dryRun }) {
   saveState(state);
   let queue = Object.values(state.jobs).filter((j) => j.status === 'prepared');
   if (only) queue = queue.filter((j) => j.key === only || norm(j.company).includes(norm(only)));
-  queue = queue.slice(0, limit);
+  queue = queue.sort((a, b) => jobLocationTier(a, cfg.search) - jobLocationTier(b, cfg.search)).slice(0, limit);
   if (!queue.length) { log.info('Nothing to apply to. Run "search" and "prepare" first, or check the tracker.'); return { state, counts: {} }; }
 
   const ctxBrowser = await launchApplyContext({ headless: cfg.apply.headless });
@@ -390,7 +396,7 @@ async function runAuto(cfg, profile, companies, { only, limit, dryRun }) {
   } finally {
     await ctxBrowser.close().catch(() => {});
     saveState(state);
-    await writeTracker(state);
+    await writeTracker(state, undefined, cfg.search);
   }
   return { state, counts };
 }

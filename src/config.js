@@ -17,6 +17,7 @@ const DEFAULTS = {
     exclude_titles: [],
     locations: [],
     allow_remote: false,
+    allow_visa_sponsorship: false,
     keep_unknown_location: false,
     max_years_required: null,
     posted_within_days: null,

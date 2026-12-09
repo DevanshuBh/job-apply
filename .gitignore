@@ -5,3 +5,4 @@ data/
 config.yaml
 profile.yaml
 .env
+debug.log

@@ -7,12 +7,13 @@ import ExcelJS from 'exceljs';
 import { readCompanies, selectCompanies, nameVariants, companyKey } from '../src/companies.js';
 import { slugCandidates } from '../src/discover.js';
 import { detectFromUrl, nameMatches } from '../src/ats/index.js';
-import { minYearsRequired, titleMatches, locationMatches, preFilter } from '../src/match.js';
+import { minYearsRequired, titleMatches, locationMatches, preFilter, offersVisaSponsorship, jobLocationTier } from '../src/match.js';
 import { hasTerm, keywordScore } from '../src/keywords.js';
 import { fabricationIn, mergeTailored, checkCoverLetter, resumeHtml } from '../src/resume.js';
 import { ruleAnswer, matchOption, coerceText } from '../src/apply/answers.js';
 import { htmlToText } from '../src/util.js';
 import { localTailor, jdKeywords } from '../src/localTailor.js';
+import { extractJobsFromJson, extractJobsFromJsonLd, isAntiBotPage } from '../src/portal.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ja-unit-'));
 
@@ -75,7 +76,40 @@ test('name variants and board ids', () => {
   assert.equal(nameMatches('Block', ['Square', 'Block']), true);
   assert.equal(detectFromUrl('https://example.com/careers?for=acme'), null);
   assert.deepEqual(detectFromUrl('https://boards.greenhouse.io/embed/job_app?for=acme&token=1'), { ats: 'greenhouse', board: 'acme' });
+  assert.deepEqual(detectFromUrl('https://paymongo.darwinbox.com/ms/candidatev2/main/careers/home'), { ats: 'darwinbox', board: 'paymongo.darwinbox.com' });
+  assert.deepEqual(detectFromUrl('https://zohoapac.zohorecruit.in/recruit/v2/public/Job_Openings?pagename=Careers'), { ats: 'zohorecruit', board: 'zohoapac.zohorecruit.in|Careers' });
   assert.equal(detectFromUrl('not a url'), null);
+});
+
+test('portal extractors parse JSON APIs, JSON-LD JobPosting, and detect bot walls', () => {
+  const fromJson = extractJobsFromJson({
+    results: [
+      { id: '1', title: 'Software Engineer', location: 'Bengaluru', applyUrl: '/jobs/1', status: 'PUBLISHED' },
+      { id: '2', title: 'Unpublished Role', location: 'Bengaluru', applyUrl: '/jobs/2', status: 'NOT_PUBLISHED' },
+    ],
+  }, 'https://example.com/careers/');
+  assert.equal(fromJson.length, 1);
+  assert.equal(fromJson[0].url, 'https://example.com/jobs/1');
+  assert.equal(fromJson[0].location, 'Bengaluru');
+
+  const fromLd = extractJobsFromJsonLd([JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [{
+      '@type': 'JobPosting',
+      title: 'Backend Engineer',
+      url: '/openings/42',
+      jobLocationType: 'TELECOMMUTE',
+      jobLocation: { '@type': 'Place', address: { addressLocality: 'Pune', addressCountry: 'India' } },
+      description: '<p>Java and Spring Boot</p>',
+    }],
+  })], 'https://acme.com/careers');
+  assert.equal(fromLd.length, 1);
+  assert.equal(fromLd[0].remote, true);
+  assert.equal(fromLd[0].url, 'https://acme.com/openings/42');
+  assert.match(fromLd[0].description, /Java and Spring Boot/);
+
+  assert.equal(isAntiBotPage("Let's confirm you are human", ''), true);
+  assert.equal(isAntiBotPage('Careers at Acme', 'Open positions'), false);
 });
 
 const search = {
@@ -103,6 +137,27 @@ test('title, location and freshness filters', () => {
   const old = new Date(Date.now() - 90 * 86400000).toISOString();
   assert.equal(preFilter({ title: 'Software Engineer', location: 'India', postedAt: old }, search).reason, 'posting too old');
   assert.ok(preFilter({ title: 'Software Engineer', location: 'India', postedAt: null }, search).ok);
+});
+
+test('location priority tiers and visa sponsorship matching', () => {
+  const sVisa = { ...search, allow_visa_sponsorship: true };
+  assert.equal(offersVisaSponsorship('We provide visa sponsorship and relocation for strong engineers.'), true);
+  assert.equal(offersVisaSponsorship('We are unable to provide visa sponsorship for this role.'), false);
+  assert.equal(offersVisaSponsorship('Candidates must be authorized to work in the US without sponsorship.'), false);
+  assert.equal(offersVisaSponsorship('Standard engineering role with competitive benefits.'), false);
+
+  const jIndia = { location: 'Bengaluru, India', remote: true, description: '' };
+  const jGlobalRemote = { location: 'Remote - Worldwide', remote: true, description: '' };
+  const jOutsideRemote = { location: 'Remote - United States', remote: true, description: '' };
+  const jOutsideVisa = { location: 'London, UK', remote: false, description: 'We offer visa sponsorship for this position.' };
+  const jOutsideNoVisa = { location: 'London, UK', remote: false, description: 'We do not offer visa sponsorship.' };
+
+  assert.equal(jobLocationTier(jIndia, sVisa), 1);
+  assert.equal(jobLocationTier(jGlobalRemote, sVisa), 2);
+  assert.equal(jobLocationTier(jOutsideRemote, sVisa), 3);
+  assert.equal(jobLocationTier(jOutsideVisa, sVisa), 4);
+  assert.equal(locationMatches(jOutsideVisa, sVisa).ok, true);
+  assert.equal(locationMatches(jOutsideNoVisa, sVisa).ok, false);
 });
 
 test('years of experience parsing', () => {

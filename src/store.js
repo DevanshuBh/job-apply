@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { DATA, readJson, writeJson, norm, log } from './util.js';
+import { jobLocationTier, TIER_LABELS } from './match.js';
 
 const STATE_FILE = () => path.join(DATA, 'state.json');
 const BOARDS_FILE = () => path.join(DATA, 'boards.json');
@@ -41,13 +42,28 @@ export function alreadyApplied(state, job) {
 }
 
 const STATUS_ORDER = ['needs_manual', 'unconfirmed', 'submitting', 'failed', 'prepared', 'new', 'submitted', 'skipped', 'closed'];
+export const READY_STATUSES = new Set(['new', 'prepared', 'needs_manual', 'failed']);
+
+/** Count jobs ready to apply across the 4 location/sponsorship priority tiers. */
+export function summarizeReadyJobs(state, search = null) {
+  const byTier = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let total = 0;
+  for (const j of Object.values(state.jobs)) {
+    if (!READY_STATUSES.has(j.status)) continue;
+    total++;
+    const t = search ? jobLocationTier(j, search) : (j.locationTier ?? 5);
+    byTier[t] = (byTier[t] ?? 0) + 1;
+  }
+  return { total, byTier };
+}
 
 /** Rebuild data/tracker.xlsx from the state file. The tracker is a report: edits to it are not read back. */
-export async function writeTracker(state, boards = loadBoards()) {
+export async function writeTracker(state, boards = loadBoards(), search = null) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Jobs', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = [
-    { header: 'Status', key: 'status', width: 14 }, { header: 'Company', key: 'company', width: 28 },
+    { header: 'Status', key: 'status', width: 14 }, { header: 'Location priority', key: 'priority', width: 22 },
+    { header: 'Company', key: 'company', width: 28 },
     { header: 'Title', key: 'title', width: 40 }, { header: 'Location', key: 'location', width: 26 },
     { header: 'Posted', key: 'posted', width: 12 }, { header: 'Min years asked', key: 'minYears', width: 10 },
     { header: 'Keyword match before %', key: 'before', width: 12 }, { header: 'Keyword match after %', key: 'after', width: 12 },
@@ -56,10 +72,16 @@ export async function writeTracker(state, boards = loadBoards()) {
     { header: 'Cover letter file', key: 'cover', width: 40 }, { header: 'System', key: 'ats', width: 14 },
     { header: 'How it is applied', key: 'mode', width: 12 }, { header: 'Last update', key: 'updated', width: 20 },
   ];
-  const jobs = Object.values(state.jobs).sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.company.localeCompare(b.company));
+  const tierOf = (j) => (search ? jobLocationTier(j, search) : (j.locationTier ?? 5));
+  const jobs = Object.values(state.jobs).sort((a, b) =>
+    STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
+    tierOf(a) - tierOf(b) ||
+    a.company.localeCompare(b.company),
+  );
   for (const j of jobs) {
+    const t = tierOf(j);
     const row = ws.addRow({
-      status: j.status, company: j.company, title: j.title, location: j.location, posted: j.postedAt?.slice(0, 10) ?? '',
+      status: j.status, priority: `${t} - ${TIER_LABELS[t] ?? 'Other'}`, company: j.company, title: j.title, location: j.location, posted: j.postedAt?.slice(0, 10) ?? '',
       minYears: j.minYears ?? '', before: j.score?.before ?? '', after: j.score?.after ?? '', missing: (j.score?.missing ?? []).join(', '),
       reason: j.reason ?? '', url: j.url, resume: j.docs?.resume ?? '', cover: j.docs?.cover ?? '', ats: j.ats, mode: j.applyMode,
       updated: j.history?.at(-1)?.at?.replace('T', ' ').slice(0, 16) ?? '',
