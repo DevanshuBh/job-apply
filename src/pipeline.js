@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { adapterById } from './ats/index.js';
-import { preFilter, experienceOk, jobLocationTier } from './match.js';
+import { preFilter, titleMatches, locationMatches, experienceOk, jobLocationTier, compareJobsForApply } from './match.js';
 import { loadState, saveState, loadBoards, saveBoards, jobKey, setStatus, alreadyApplied, SENT } from './store.js';
 import { tailor, renderResumePdf, renderHtmlPdf, coverLetterHtml, coverLetterText, resumeText } from './resume.js';
 import { launchHeadless } from './browser.js';
@@ -13,6 +13,16 @@ import { DATA, mapLimit, safeFileName, log, writeFileAtomic } from './util.js';
 export async function search(companies, cfg, extraTitles = []) {
   const boards = loadBoards();
   const state = loadState();
+  // Drop previously queued unsubmitted jobs that no longer pass updated title/location/experience rules.
+  for (const j of Object.values(state.jobs)) {
+    if (!['new', 'prepared', 'needs_manual', 'failed'].includes(j.status)) continue;
+    const t = titleMatches(j.title, cfg.search, extraTitles);
+    if (!t.ok) { setStatus(j, 'skipped', t.reason); continue; }
+    const l = locationMatches(j, cfg.search);
+    if (!l.ok) { setStatus(j, 'skipped', l.reason); continue; }
+    const e = experienceOk(j.description, cfg.search);
+    if (!e.ok) { setStatus(j, 'skipped', e.reason); }
+  }
   const targets = companies.filter((c) => boards[c.key]?.status === 'resolved');
   log.info(`Searching ${targets.length} job boards...`);
   let added = 0, done = 0;
@@ -126,7 +136,7 @@ export async function prepare(cfg, base, { limit = Infinity, redo = false } = {}
   const state = loadState();
   const todo = Object.values(state.jobs)
     .filter((j) => j.status === 'new' || (redo && j.status === 'prepared'))
-    .sort((a, b) => jobLocationTier(a, cfg.search) - jobLocationTier(b, cfg.search))
+    .sort((a, b) => compareJobsForApply(a, b, cfg))
     .slice(0, limit);
   if (!todo.length) return { state, prepared: 0, failed: 0 };
   log.info(`Preparing documents for ${todo.length} jobs...`);

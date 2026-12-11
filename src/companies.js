@@ -173,9 +173,29 @@ export async function readCompanies(file, { sheet } = {}) {
   return { companies: [...byKey.values()], issues, sheet: ws.name };
 }
 
-const tierRank = (t) => { const m = /tier\s*(\d)/i.exec(t ?? ''); return m ? Number(m[1]) : 9; };
+export const tierRank = (t) => { const m = /tier\s*(\d)/i.exec(t ?? ''); return m ? Number(m[1]) : 9; };
 
-/** Apply the tier / score / priority filters from config and order best-first. */
+export function isDeprioritizedCompany(name, cfg) {
+  const s = String(name ?? '');
+  if (!s) return false;
+  if (Array.isArray(cfg?.deprioritizeRe)) return cfg.deprioritizeRe.some((re) => re.test(s));
+  if (Array.isArray(cfg?.deprioritize_companies)) {
+    return cfg.deprioritize_companies.some((p) => { try { return new RegExp(String(p), 'i').test(s); } catch { return false; } });
+  }
+  return false;
+}
+
+export function compareCompanies(a, b, cfg) {
+  return (
+    (isDeprioritizedCompany(a.name, cfg) ? 1 : 0) - (isDeprioritizedCompany(b.name, cfg) ? 1 : 0) ||
+    tierRank(a.tier) - tierRank(b.tier) ||
+    String(a.priority ?? '').localeCompare(String(b.priority ?? '')) ||
+    (b.score ?? 0) - (a.score ?? 0) ||
+    (a.row ?? 0) - (b.row ?? 0)
+  );
+}
+
+/** Apply the tier / score / priority filters from config and order high-success first. */
 export function selectCompanies(companies, cfg) {
   const has = (hay, needles) => needles.some((n) => norm(hay).includes(norm(n)));
   const kept = companies.filter((c) => {
@@ -185,5 +205,5 @@ export function selectCompanies(companies, cfg) {
     if (cfg.min_match_score !== null && cfg.min_match_score !== undefined && (c.score ?? -Infinity) < cfg.min_match_score) return false;
     return true;
   });
-  return kept.sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || String(a.priority).localeCompare(String(b.priority)) || (b.score ?? 0) - (a.score ?? 0) || a.row - b.row);
+  return kept.sort((a, b) => compareCompanies(a, b, cfg));
 }

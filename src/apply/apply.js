@@ -6,7 +6,7 @@ import { askUnknowns, printSnapshot, clip } from './ask.js';
 import { launchApplyContext, launchHeadless } from '../browser.js';
 import { loadState, saveState, loadBoards, setStatus, alreadyApplied, writeTracker } from '../store.js';
 import { makeDocs, docsReady } from '../pipeline.js';
-import { jobLocationTier, TIER_LABELS } from '../match.js';
+import { jobLocationTier, TIER_LABELS, compareJobsForApply } from '../match.js';
 import { hasApiKey } from '../llm.js';
 import { norm, sleep, log } from '../util.js';
 
@@ -179,9 +179,10 @@ async function runInteractive(cfg, profile, companies, { only, limit, io, base, 
   saveState(state);
 
   const matchOnly = (name) => !only || norm(name).includes(norm(only));
+  const companyByKey = new Map((companies ?? []).map((c) => [c.key, c]));
   const queue = Object.values(state.jobs)
     .filter((j) => ['prepared', 'new', 'needs_manual', 'failed'].includes(j.status) && (j.description ?? '').length > 0 && (!only || j.key === only || matchOnly(j.company)))
-    .sort((a, b) => jobLocationTier(a, cfg.search) - jobLocationTier(b, cfg.search) || String(b.postedAt ?? '').localeCompare(String(a.postedAt ?? '')))
+    .sort((a, b) => compareJobsForApply(a, b, cfg, companyByKey))
     .slice(0, limit);
   const useLlm = cfg.llm.provider === 'anthropic' && hasApiKey();
   let renderer = null;
@@ -314,9 +315,10 @@ async function runAuto(cfg, profile, companies, { only, limit, dryRun }) {
     if (j.status === 'submitting') setStatus(j, 'unconfirmed', 'The previous run stopped while submitting. Check your email for a confirmation before applying again.');
   }
   saveState(state);
+  const companyByKey = new Map((companies ?? []).map((c) => [c.key, c]));
   let queue = Object.values(state.jobs).filter((j) => j.status === 'prepared');
   if (only) queue = queue.filter((j) => j.key === only || norm(j.company).includes(norm(only)));
-  queue = queue.sort((a, b) => jobLocationTier(a, cfg.search) - jobLocationTier(b, cfg.search)).slice(0, limit);
+  queue = queue.sort((a, b) => compareJobsForApply(a, b, cfg, companyByKey)).slice(0, limit);
   if (!queue.length) { log.info('Nothing to apply to. Run "search" and "prepare" first, or check the tracker.'); return { state, counts: {} }; }
 
   const ctxBrowser = await launchApplyContext({ headless: cfg.apply.headless });

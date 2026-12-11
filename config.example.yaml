@@ -11,6 +11,7 @@ tiers: []
 skip_tiers: ["Low Fit"]
 min_match_score: null                 # e.g. 2 -> ignore rows with "Resume Match Score" below 2
 location_priorities: []               # e.g. ["1 - Primary"]; empty = all
+deprioritize_companies: []            # regexes for companies to put after higher-odds ones (never skipped)
 
 search:
   # A job is relevant when its title matches at least one include pattern and no exclude pattern.

@@ -7,7 +7,7 @@ import ExcelJS from 'exceljs';
 import { readCompanies, selectCompanies, nameVariants, companyKey } from '../src/companies.js';
 import { slugCandidates } from '../src/discover.js';
 import { detectFromUrl, nameMatches } from '../src/ats/index.js';
-import { minYearsRequired, titleMatches, locationMatches, preFilter, offersVisaSponsorship, jobLocationTier } from '../src/match.js';
+import { minYearsRequired, titleMatches, locationMatches, preFilter, offersVisaSponsorship, jobLocationTier, compareJobsForApply } from '../src/match.js';
 import { hasTerm, keywordScore } from '../src/keywords.js';
 import { fabricationIn, mergeTailored, checkCoverLetter, resumeHtml } from '../src/resume.js';
 import { ruleAnswer, matchOption, coerceText } from '../src/apply/answers.js';
@@ -169,6 +169,17 @@ test('location priority tiers and visa sponsorship matching', () => {
   assert.equal(jobLocationTier(jOutsideVisa, sVisa), 4);
   assert.equal(locationMatches(jOutsideVisa, sVisa).ok, true);
   assert.equal(locationMatches(jOutsideNoVisa, sVisa).ok, false);
+
+  const cfg = {
+    search: sVisa,
+    deprioritizeRe: [/\b(google|amazon)\b/i],
+  };
+  const ordered = [
+    { company: 'Google India', companyKey: 'google', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
+    { company: 'Razorpay', companyKey: 'razorpay', location: 'Remote - US', remote: true, postedAt: '2026-12-01' },
+    { company: 'Acme Startup', companyKey: 'acme', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
+  ].sort((a, b) => compareJobsForApply(a, b, cfg));
+  assert.deepEqual(ordered.map((j) => j.company), ['Acme Startup', 'Razorpay', 'Google India']);
 });
 
 test('years of experience parsing', () => {

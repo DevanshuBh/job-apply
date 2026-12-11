@@ -11,6 +11,7 @@ const DEFAULTS = {
   skip_tiers: ['Low Fit'],
   min_match_score: null,
   location_priorities: [],
+  deprioritize_companies: [],
   search: {
     include_titles: [],
     use_resume_titles: true,
@@ -70,12 +71,13 @@ export function loadConfig(file = path.join(ROOT, 'config.yaml')) {
   cfg.resume_file = path.resolve(ROOT, cfg.resume_file);
   cfg.search.includeRe = compilePatterns(cfg.search.include_titles ?? [], 'search.include_titles');
   cfg.search.excludeRe = compilePatterns(cfg.search.exclude_titles ?? [], 'search.exclude_titles');
+  cfg.deprioritizeRe = compilePatterns(cfg.deprioritize_companies ?? [], 'deprioritize_companies');
   const d = cfg.apply.delay_seconds;
   if (!Array.isArray(d) || d.length !== 2 || !(d[0] >= 0) || !(d[1] >= d[0])) {
     throw new Error('config: apply.delay_seconds must be [min, max] with 0 <= min <= max');
   }
   if (!['none', 'anthropic'].includes(cfg.llm.provider)) throw new Error('config: llm.provider must be "none" (free) or "anthropic" (paid)');
-  for (const k of ['tiers', 'skip_tiers', 'location_priorities']) {
+  for (const k of ['tiers', 'skip_tiers', 'location_priorities', 'deprioritize_companies']) {
     if (!Array.isArray(cfg[k])) throw new Error(`config: ${k} must be a list`);
   }
   if (!Array.isArray(cfg.search.locations)) throw new Error('config: search.locations must be a list');

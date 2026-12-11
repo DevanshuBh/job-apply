@@ -205,11 +205,11 @@ async function resolveOne(company, overrideUrl, { useBrowser = false, knownCaree
     }
   }
   if (attempts && errors === attempts) return { ...base, status: 'error', note: 'Every lookup failed (network?). Will retry next run.' };
-  if (useBrowser && knownCareersUrl) {
+  if (useBrowser && knownCareersUrl && knownCareersUrl !== url) {
     const portalRes = await inspectRealPortal(knownCareersUrl, base);
     if (portalRes) return portalRes;
   }
-  const site = await scanCareersSite(company, { useBrowser });
+  const site = url ? null : await scanCareersSite(company, { useBrowser });
   if (site?.ats) return { ...base, status: 'resolved', ats: site.ats, board: site.board, boardName: site.boardName, confidence: site.confidence ?? 'linked from careers page', total: site.total, careers_url: site.careers_url };
   if (emptyFallback && !site?.careers_url) return emptyFallback;
   const lookalikes = rejected.length ? ` Ignored look-alikes: ${rejected.join('; ')}.` : '';
