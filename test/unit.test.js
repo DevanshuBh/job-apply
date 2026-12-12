@@ -175,11 +175,12 @@ test('location priority tiers and visa sponsorship matching', () => {
     deprioritizeRe: [/\b(google|amazon)\b/i],
   };
   const ordered = [
-    { company: 'Google India', companyKey: 'google', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
-    { company: 'Razorpay', companyKey: 'razorpay', location: 'Remote - US', remote: true, postedAt: '2026-12-01' },
-    { company: 'Acme Startup', companyKey: 'acme', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
+    { company: 'Google India', companyKey: 'google', applyMode: 'auto', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
+    { company: 'PayPal', companyKey: 'paypal', applyMode: 'manual', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-02' },
+    { company: 'Razorpay', companyKey: 'razorpay', applyMode: 'auto', location: 'Remote - US', remote: true, postedAt: '2026-12-01' },
+    { company: 'Acme Startup', companyKey: 'acme', applyMode: 'auto', location: 'Bengaluru, India', remote: false, postedAt: '2026-12-01' },
   ].sort((a, b) => compareJobsForApply(a, b, cfg));
-  assert.deepEqual(ordered.map((j) => j.company), ['Acme Startup', 'Razorpay', 'Google India']);
+  assert.deepEqual(ordered.map((j) => j.company), ['Acme Startup', 'PayPal', 'Razorpay', 'Google India']);
 });
 
 test('years of experience parsing', () => {

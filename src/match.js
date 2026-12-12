@@ -115,12 +115,17 @@ export function experienceOk(description, search) {
   return { ok: true, years };
 }
 
+const APPLY_MODE_RANK = { auto: 0, assisted: 1, manual: 2, guided: 2 };
+const applyModeRank = (j) => APPLY_MODE_RANK[j?.applyMode] ?? 2;
+
 /**
  * Shared comparator for ordering jobs:
  *   1. Realistic / high-hiring-success companies first, then deprioritized FAANG / Big Tech
  *   2. Location priority tier (India -> Remote -> Outside Remote -> Outside Visa Sponsorship)
- *   3. Company spreadsheet fit (Tier 1..3 -> Location Priority -> Resume Match Score)
- *   4. Newest posting first
+ *   3. Auto-fillable boards first (auto -> assisted -> manual Workday/portal wizards)
+ *   4. Verified board confidence ahead of id-only guesses
+ *   5. Company spreadsheet fit (Tier 1..3 -> Location Priority -> Resume Match Score)
+ *   6. Newest posting first
  */
 export function compareJobsForApply(a, b, cfg, companyByKey = null) {
   const ca = companyByKey?.get(a.companyKey);
@@ -128,6 +133,8 @@ export function compareJobsForApply(a, b, cfg, companyByKey = null) {
   return (
     (isDeprioritizedCompany(a.company, cfg) ? 1 : 0) - (isDeprioritizedCompany(b.company, cfg) ? 1 : 0) ||
     jobLocationTier(a, cfg?.search) - jobLocationTier(b, cfg?.search) ||
+    applyModeRank(a) - applyModeRank(b) ||
+    (/check/.test(a.boardConfidence ?? '') ? 1 : 0) - (/check/.test(b.boardConfidence ?? '') ? 1 : 0) ||
     (ca && cb ? tierRank(ca.tier) - tierRank(cb.tier) || String(ca.priority ?? '').localeCompare(String(cb.priority ?? '')) || (cb.score ?? 0) - (ca.score ?? 0) : 0) ||
     String(b.postedAt ?? '').localeCompare(String(a.postedAt ?? ''))
   );
